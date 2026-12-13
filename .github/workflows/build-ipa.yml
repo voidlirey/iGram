@@ -1,0 +1,82 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Intel runner: 14 GB RAM (arm64 runners only have 7 GB)
+    runs-on: macos-26-intel
+    timeout-minutes: 360
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Select Xcode
+        run: |
+          XC=$(python3 -c 'import json;print(json.load(open("versions.json"))["xcode"])')
+          if [ -d "/Applications/Xcode_$XC.app" ]; then
+            sudo xcode-select -s "/Applications/Xcode_$XC.app/Contents/Developer"
+            echo "OVERRIDE=" >> "$GITHUB_ENV"
+          else
+            NEWEST=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+            echo "Xcode $XC not found, using $NEWEST"
+            sudo xcode-select -s "$NEWEST/Contents/Developer"
+            echo "OVERRIDE=--overrideXcodeVersion" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+
+      - name: Write build configuration
+        env:
+          API_ID: ${{ secrets.API_ID }}
+          API_HASH: ${{ secrets.API_HASH }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          config = {
+              "bundle_id": "app.aurora7963.honey1287",
+              "api_id": os.environ["API_ID"],
+              "api_hash": os.environ["API_HASH"],
+              "team_id": "M8CDNJ6X6H",
+              "app_center_id": "0",
+              "is_internal_build": "false",
+              "is_appstore_build": "false",
+              "appstore_id": "0",
+              "app_specific_url_scheme": "tg",
+              "premium_iap_product_id": "",
+              "enable_siri": False,
+              "enable_icloud": False,
+          }
+          with open("build-system/ci-configuration.json", "w") as f:
+              json.dump(config, f, indent=2)
+          EOF
+
+      - name: Build
+        run: |
+          set -x
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py $OVERRIDE \
+            --bazelUserRoot="/private/var/tmp/_bazel_ci" \
+            build \
+            --configurationPath=build-system/ci-configuration.json \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber=100001
+
+      - name: Collect IPA and strip extensions
+        run: |
+          set -x
+          IPA=$(ls bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa | head -1)
+          mkdir -p dist
+          cp "$IPA" dist/iGram.ipa
+          # extensions need their own provisioning profiles, so remove them
+          zip -d dist/iGram.ipa 'Payload/Telegram.app/PlugIns/*' 'Payload/Telegram.app/Watch/*' || true
+          ls -lh dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iGram-ipa
+          path: dist/iGram.ipa
+          retention-days: 14
