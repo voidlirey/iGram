@@ -53,11 +53,21 @@ jobs:
               json.dump(config, f, indent=2)
           EOF
 
+      - name: Install Bazel
+        run: |
+          BZ=$(python3 -c 'import json;print(json.load(open("versions.json"))["bazel"])')
+          mkdir -p "$HOME/bazel-dist"
+          curl -fL -o "$HOME/bazel-dist/bazel" "https://github.com/bazelbuild/bazel/releases/download/$BZ/bazel-$BZ-darwin-x86_64"
+          chmod +x "$HOME/bazel-dist/bazel"
+          "$HOME/bazel-dist/bazel" --version
+
       - name: Build
         run: |
           set -x
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py $OVERRIDE \
+            --bazel="$HOME/bazel-dist/bazel" \
+            --overrideBazelVersion \
             --bazelUserRoot="/private/var/tmp/_bazel_ci" \
             build \
             --configurationPath=build-system/ci-configuration.json \
