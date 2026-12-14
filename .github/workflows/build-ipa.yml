@@ -35,20 +35,14 @@ jobs:
         run: |
           python3 - <<'EOF'
           import json, os
-          config = {
-              "bundle_id": "app.aurora7963.honey1287",
-              "api_id": os.environ["API_ID"],
-              "api_hash": os.environ["API_HASH"],
-              "team_id": "M8CDNJ6X6H",
-              "app_center_id": "0",
-              "is_internal_build": "false",
-              "is_appstore_build": "false",
-              "appstore_id": "0",
-              "app_specific_url_scheme": "tg",
-              "premium_iap_product_id": "",
-              "enable_siri": False,
-              "enable_icloud": False,
-          }
+          # Start from the official config so the bundled fake provisioning
+          # profiles match; the bundle id is changed later, when signing.
+          with open("build-system/appstore-configuration.json") as f:
+              config = json.load(f)
+          config["api_id"] = os.environ["API_ID"]
+          config["api_hash"] = os.environ["API_HASH"]
+          config["enable_siri"] = False
+          config["enable_icloud"] = False
           with open("build-system/ci-configuration.json", "w") as f:
               json.dump(config, f, indent=2)
           EOF
