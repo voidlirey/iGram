@@ -51,6 +51,22 @@ jobs:
         run: |
           echo "build --jobs=3 --local_resources=memory=5000" >> "$HOME/.bazelrc"
 
+      - name: Extend expiry of the fake provisioning profiles
+        run: |
+          python3 - <<'EOF'
+          import glob, re
+          patched = 0
+          for p in glob.glob("build-system/fake-codesigning/**/*.mobileprovision", recursive=True):
+              data = open(p, "rb").read()
+              new, k = re.subn(rb"(<key>ExpirationDate</key>\s*<date>)\d{4}", rb"\g<1>2036", data)
+              if k:
+                  open(p, "wb").write(new)
+                  patched += k
+          print("patched", patched, "profiles")
+          if patched == 0:
+              raise SystemExit("no profiles patched")
+          EOF
+
       - name: Build
         run: |
           set -x
