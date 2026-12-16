@@ -51,20 +51,29 @@ jobs:
         run: |
           echo "build --jobs=3 --local_resources=memory=5000" >> "$HOME/.bazelrc"
 
-      - name: Extend expiry of the fake provisioning profiles
+      - name: Re-sign fake provisioning profiles with a later expiry date
         run: |
           python3 - <<'EOF'
-          import glob, re
-          patched = 0
-          for p in glob.glob("build-system/fake-codesigning/**/*.mobileprovision", recursive=True):
-              data = open(p, "rb").read()
-              new, k = re.subn(rb"(<key>ExpirationDate</key>\s*<date>)\d{4}", rb"\g<1>2036", data)
-              if k:
-                  open(p, "wb").write(new)
-                  patched += k
-          print("patched", patched, "profiles")
-          if patched == 0:
-              raise SystemExit("no profiles patched")
+          import glob, re, subprocess
+          openssl = "/usr/bin/openssl"  # same binary Make.py uses
+          subprocess.check_call([openssl, "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+              "-keyout", "/tmp/fake.key", "-out", "/tmp/fake.crt",
+              "-subj", "/CN=fake", "-days", "3650"])
+          count = 0
+          for p in sorted(glob.glob("build-system/fake-codesigning/profiles/*.mobileprovision")):
+              plist = subprocess.run([openssl, "smime", "-inform", "der", "-verify", "-noverify", "-in", p],
+                                     check=True, capture_output=True).stdout
+              plist, k = re.subn(rb"(<key>ExpirationDate</key>\s*<date>)\d{4}", rb"\g<1>2036", plist)
+              open("/tmp/p.plist", "wb").write(plist)
+              subprocess.run([openssl, "smime", "-sign", "-binary", "-nodetach",
+                  "-signer", "/tmp/fake.crt", "-inkey", "/tmp/fake.key",
+                  "-in", "/tmp/p.plist", "-outform", "der", "-out", p], check=True)
+              subprocess.run([openssl, "smime", "-inform", "der", "-verify", "-noverify",
+                  "-in", p, "-out", "/dev/null"], check=True)
+              count += 1
+              print("re-signed", p, "(date patched)" if k else "(no date found)")
+          if count == 0:
+              raise SystemExit("no profiles found")
           EOF
 
       - name: Build
