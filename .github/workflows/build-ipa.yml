@@ -91,7 +91,10 @@ jobs:
       - name: Collect IPA and strip extensions
         run: |
           set -x
-          IPA=$(ls bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa | head -1)
+          # list every ipa Bazel produced (for the log), then pick Telegram.ipa
+          find /private/var/tmp/_bazel_ci -name '*.ipa' -type f 2>/dev/null || true
+          IPA=$(find /private/var/tmp/_bazel_ci -name Telegram.ipa -type f 2>/dev/null | head -1)
+          if [ -z "$IPA" ]; then echo "Telegram.ipa not found"; exit 1; fi
           mkdir -p dist
           cp "$IPA" dist/iGram.ipa
           # extensions need their own provisioning profiles, so remove them
