@@ -76,6 +76,28 @@ jobs:
               raise SystemExit("no profiles found")
           EOF
 
+      - name: Use the app group from the provisioning profile
+        run: |
+          python3 - <<'EOF'
+          import pathlib
+          GROUP = "group.07ebc045030d1934.1"  # one of the groups in the signing profile
+          OLD = [r'"group.\(baseAppBundleId)"', r'"group.\(Bundle.main.bundleIdentifier!)"']
+          files = 0
+          for root in ("submodules", "Telegram"):
+              for path in pathlib.Path(root).rglob("*.swift"):
+                  text = path.read_text(encoding="utf-8", errors="ignore")
+                  new = text
+                  for old in OLD:
+                      new = new.replace(old, '"' + GROUP + '"')
+                  if new != text:
+                      path.write_text(new, encoding="utf-8")
+                      files += 1
+                      print("patched", path)
+          print("files patched:", files)
+          if files == 0:
+              raise SystemExit("nothing patched")
+          EOF
+
       - name: Build
         run: |
           set -x
